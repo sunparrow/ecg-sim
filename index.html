@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>专家级心电生理控制台 (Expert EP Dashboard v6.7 Dual-Mode)</title>
+    <!-- 引入 Three.js 引擎 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #010409;
+            --text-main: #f1f5f9;
+            --text-muted: #64748b;
+            --panel-bg: rgba(15, 23, 42, 0.6); 
+            --panel-border: 1px solid rgba(59, 130, 246, 0.2);
+            --accent: #3b82f6;
+            --danger: #ef4444;
+            --warn: #eab308;
+            --ecg-line: #00ff00; 
+            --grid-major: rgba(255, 255, 255, 0.1);
+            --grid-minor: rgba(255, 255, 255, 0.03);
+        }
+
+        body {
+            font-family: 'Segoe UI', 'Roboto Mono', monospace;
+            background-color: var(--bg-color);
+            background-image: radial-gradient(circle at 50% 0%, #172554 0%, #020617 60%);
+            color: var(--text-main);
+            margin: 0;
+            padding: 10px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+
+        /* Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            padding-bottom: 8px;
+            margin-bottom: 10px;
+            flex-shrink: 0;
+            height: 40px;
+        }
+        h1 { 
+            margin: 0; font-size: 1rem; font-weight: 700; letter-spacing: 1px; color: #e2e8f0; 
+            display: flex; align-items: center; gap: 12px; 
+            text-shadow: 0 0 10px rgba(59, 130, 246, 0.5); 
+        }
+        
+        .pulse-dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background-color: #333;
+            transition: background-color 0.05s;
+        }
+        .pulse-dot.beat {
+            background-color: #00ff00;
+            box-shadow: 0 0 10px #00ff00, 0 0 20px #00ff00;
+        }
+
+        .controls-area { display: flex; align-items: center; gap: 10px; }
+        
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255,255,255,0.05);
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .control-label { font-size: 0.75rem; color: #94a3b8; font-weight: 600; }
+
+        .control-btn {
+            background: rgba(30, 41, 59, 0.8);
+            color: #cbd5e1;
+            border: 1px solid rgba(255,255,255,0.1);
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            transition: all 0.2s;
+            backdrop-filter: blur(4px);
+        }
+        .control-btn:hover { background: rgba(59, 130, 246, 0.2); border-color: var(--accent); color: white; box-shadow: 0 0 8px rgba(59, 130, 246, 0.3); }
+        .control-btn.active { background: rgba(59, 130, 246, 0.8); border-color: var(--accent); color: white; box-shadow: 0 0 10px var(--accent); }
+
+        .disease-select {
+            background: rgba(15, 23, 42, 0.8);
+            color: #e2e8f0;
+            border: 1px solid rgba(255,255,255,0.1);
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-family: inherit;
+            font-size: 0.8rem;
+            cursor: pointer;
+            outline: none;
+            min-width: 160px;
+        }
+        .disease-select:focus { border-color: var(--accent); }
+
+        input[type=range] {
+            -webkit-appearance: none; width: 80px; height: 4px; background: #334155; border-radius: 2px; outline: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #3b82f6; cursor: pointer; box-shadow: 0 0 5px rgba(59, 130, 246, 0.5);
+        }
+
+        /* --- 布局 --- */
+        .main-viewport {
+            display: grid;
+            grid-template-columns: 2.8fr 1fr;
+            grid-template-rows: 1.2fr 1fr;
+            gap: 10px;
+            flex: 1;
+            min-height: 0; 
+        }
+
+        .panel-ecg { grid-column: 1 / 2; grid-row: 1 / 2; }
+        .panel-ap { grid-column: 1 / 2; grid-row: 2 / 3; } 
+        .panel-vcg { grid-column: 2 / 3; grid-row: 1 / 3; }
+
+        .panel {
+            background: var(--panel-bg);
+            border: var(--panel-border);
+            border-radius: 8px;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 0 0 1px rgba(255,255,255,0.02), 0 4px 20px rgba(0,0,0,0.5);
+            backdrop-filter: blur(10px);
+        }
+
+        .panel-header {
+            background: rgba(30, 41, 59, 0.5);
+            padding: 6px 12px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: #94a3b8;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            display: flex;
+            justify-content: space-between;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            height: 28px;
+            align-items: center;
+        }
+
+        .panel-title { font-size: 0.75rem; color: #cbd5e1; }
+        .panel-controls { display: flex; align-items: center; gap: 8px; }
+
+        .mini-select {
+            background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); color: #94a3b8;
+            font-size: 0.7rem; border-radius: 3px; padding: 2px 4px; outline: none;
+        }
+
+        .mini-btn {
+            background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); color: #94a3b8;
+            font-size: 0.7rem; border-radius: 3px; padding: 2px 8px; cursor: pointer;
+        }
+        .mini-btn:hover { background: rgba(255,255,255,0.05); color: #e2e8f0; }
+        .mini-btn.active { background: rgba(59, 130, 246, 0.2); color: var(--accent); border-color: rgba(59, 130, 246, 0.4); }
+
+        .canvas-container {
+            flex: 1; position: relative; overflow: hidden; background: rgba(0, 0, 0, 0.6); 
+        }
+        
+        /* 1mm = 3.8px approx */
+        .grid-bg {
+            background-size: 40px 40px, 40px 40px, 8px 8px, 8px 8px; 
+            background-image: 
+                linear-gradient(var(--grid-major) 1px, transparent 1px),
+                linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+                linear-gradient(var(--grid-minor) 1px, transparent 1px),
+                linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+            background-position: -1px -1px;
+        }
+
+        canvas { display: block; width: 100%; height: 100%; outline: none; }
+
+        /* 知识库 */
+        .knowledge-deck {
+            height: 200px;
+            margin-top: 10px;
+            background: var(--panel-bg);
+            border: var(--panel-border);
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+            backdrop-filter: blur(10px);
+        }
+
+        .tabs { display: flex; background: rgba(15, 23, 42, 0.5); border-bottom: 1px solid rgba(255,255,255,0.05); height: 36px; }
+        .tab {
+            padding: 0 20px; display: flex; align-items: center;
+            font-size: 0.8rem; color: #64748b; border-right: 1px solid rgba(255,255,255,0.05); 
+            cursor: pointer; transition: all 0.2s; position: relative;
+        }
+        .tab:hover { background: rgba(255,255,255,0.05); color: #f1f5f9; }
+        .tab.active { background: rgba(59, 130, 246, 0.1); color: var(--accent); }
+        /* 激活状态的高亮底条 */
+        .tab.active::after {
+            content: ''; position: absolute; bottom: 0; left: 0; width: 100%; height: 2px;
+            background: var(--accent); box-shadow: 0 0 8px var(--accent);
+        }
+        .tab.danger-mode.active { color: var(--danger); }
+        .tab.danger-mode.active::after { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+
+        .content-area { flex: 1; padding: 15px; overflow-y: auto; font-size: 0.85rem; line-height: 1.6; color: #cbd5e1; }
+        .content-section { display: none; animation: fadeIn 0.4s ease-out; }
+        .content-section.active { display: block; }
+
+        .info-grid {
+            display: grid; grid-template-columns: 100px 1fr; gap: 15px; margin-bottom: 8px; align-items: flex-start;
+            border-bottom: 1px solid rgba(255,255,255,0.03); padding-bottom: 8px;
+        }
+        .info-label { color: #64748b; font-size: 0.75rem; text-align: right; font-weight: 700; text-transform: uppercase; margin-top: 3px; letter-spacing: 0.5px; }
+        
+        .expert-note {
+            background: linear-gradient(90deg, rgba(59, 130, 246, 0.1), transparent); 
+            border-left: 3px solid var(--accent);
+            padding: 10px 12px; font-size: 0.85rem; color: #93c5fd; margin-top: 10px; border-radius: 0 6px 6px 0;
+        }
+        .expert-note b { color: #fff; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+        .overlay-text {
+            position: absolute; color: #94a3b8; font-family: monospace; pointer-events: none;
+            font-size: 11px; background: rgba(0,0,0,0.7); padding: 3px 6px; border-radius: 4px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .ion-legend {
+            position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.85); padding: 5px 10px;
+            border-radius: 4px; font-size: 10px; display: flex; gap: 12px; border: 1px solid #334155;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        .legend-item { display: flex; align-items: center; gap: 5px; color: #cbd5e1; }
+        .dot { width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 5px currentColor; }
+
+        .diagnosis-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; letter-spacing: 0.5px; }
+        .diag-normal { background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); box-shadow: 0 0 10px rgba(34, 197, 94, 0.1); }
+        .diag-alert { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); box-shadow: 0 0 10px rgba(239, 68, 68, 0.1); }
+        .diag-warn { background: rgba(234, 179, 8, 0.15); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.3); box-shadow: 0 0 10px rgba(234, 179, 8, 0.1); }
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <div>
+            <h1>
+                <div class="pulse-dot" id="heartBeatDot"></div>
+                CARDIAC EP COCKPIT <span style="font-size:0.8em; color:#64748b; font-weight:400;">// v6.7 DUAL-MODE</span>
+            </h1>
+        </div>
+        <div class="controls-area">
+            
+            <div class="control-group">
+                <select id="diseaseSelector" class="disease-select" onchange="changePathology()">
+                    <optgroup label="基础节律 (Basic)">
+                        <option value="normal">Normal Sinus Rhythm (正常窦性心律)</option>
+                    </optgroup>
+                    <optgroup label="危重急症 (Critical)">
+                        <option value="stemi">Acute Anterior MI (急性前壁心梗)</option>
+                        <option value="vfib">Ventricular Fibrillation (室颤)</option>
+                        <option value="vt">Ventricular Tachycardia (室速)</option>
+                    </optgroup>
+                    <optgroup label="常见心律失常 (Arrhythmias)">
+                        <option value="afib">Atrial Fibrillation (房颤)</option>
+                        <option value="svt">SVT (室上性心动过速)</option>
+                        <option value="lqt2">Long QT Syndrome (LQT2)</option>
+                        <option value="hyperk">Hyperkalemia (高钾血症)</option>
+                    </optgroup>
+                </select>
+            </div>
+
+            <!-- 心率控制 -->
+            <div class="control-group">
+                <span class="control-label">Time:</span>
+                <input type="range" id="bpmSlider" min="0.1" max="2.0" step="0.1" value="0.3" oninput="updateBPM(this.value)">
+                <span class="control-label" id="bpmValue" style="color:#3b82f6; width:70px;">Slow-Mo</span>
+            </div>
+
+            <button class="control-btn active" id="pauseBtn" onclick="togglePause()">▶ 演示</button>
+            <button class="control-btn" onclick="resetView()">⟲ 3D重置</button>
+            <button class="control-btn" onclick="toggleFullscreen()" style="border-color:rgba(59,130,246,0.5); color:#fff;">⛶ 全屏</button>
+        </div>
+    </header>
+
+    <div class="main-viewport">
+        <!-- 1. 左上：临床 ECG -->
+        <div class="panel panel-ecg">
+            <div class="panel-header">
+                <span class="panel-title">SURFACE ECG (LEAD II)</span>
+                <div class="panel-controls">
+                    <!-- 速度选择 -->
+                    <select id="ecgSpeedSelect" class="mini-select" onchange="changeECGSpeed(this.value)">
+                        <option value="1.5">Speed: 25mm/s</option>
+                        <option value="3.0">Speed: 50mm/s</option>
+                        <option value="4.5">Speed: 75mm/s</option>
+                        <option value="6.0">Speed: 100mm/s</option>
+                        <option value="7.5">Speed: 125mm/s</option>
+                    </select>
+                    <!-- 模式切换 -->
+                    <button id="displayModeBtn" class="mini-btn" onclick="toggleDisplayMode()">Mode: Sweep</button>
+                </div>
+            </div>
+            <div class="canvas-container grid-bg" id="ecgContainer">
+                <canvas id="ecgCanvas"></canvas>
+                <div id="pathologyTag" class="overlay-text" style="top:10px; left:10px; font-size:12px; font-weight:bold; color:var(--danger); display:none;"></div>
+            </div>
+        </div>
+
+        <!-- 2. 左下：动作电位 -->
+        <div class="panel panel-ap">
+            <div class="panel-header">
+                <span class="panel-title">ACTION POTENTIAL & ION CHANNELS</span>
+                <span style="font-size:0.65rem; color:#64748b;">Endocardial Myocyte</span>
+            </div>
+            <div class="canvas-container" style="background: rgba(11, 17, 32, 0.9);">
+                <canvas id="apCanvas"></canvas>
+                <div class="ion-legend">
+                    <div class="legend-item"><div class="dot" style="background:var(--ion-na)"></div>INa</div>
+                    <div class="legend-item"><div class="dot" style="background:var(--ion-ito)"></div>Ito</div>
+                    <div class="legend-item"><div class="dot" style="background:var(--ion-ca)"></div>ICa-L</div>
+                    <div class="legend-item"><div class="dot" style="background:var(--ion-k)"></div>IKr</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. 右侧：3D 向量环 -->
+        <div class="panel panel-vcg">
+            <div class="panel-header">
+                <span class="panel-title">3D VECTOR LOOP</span>
+                <span style="font-size:0.65rem; color:#64748b;">Spatial Projection</span>
+            </div>
+            <div class="canvas-container" id="threeContainer" style="background: radial-gradient(circle at 50% 50%, #1e293b 0%, #000000 100%);">
+                <div style="position:absolute; bottom:5px; left:5px; color:#444; font-size:9px; z-index:10;">
+                    Left drag: Rotate | Right drag: Pan
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 底部：知识库 -->
+    <div class="knowledge-deck">
+        <div class="tabs">
+            <div class="tab active" onclick="switchTab('clin')">临床判读</div>
+            <div class="tab" onclick="switchTab('vec')">向量解析</div>
+            <div class="tab" onclick="switchTab('cell')">微观机制</div>
+            <div class="tab danger-mode" onclick="switchTab('ai')">AI 研究</div>
+        </div>
+
+        <div class="content-area">
+            <div id="clin" class="content-section active">
+                <div class="info-grid">
+                    <div class="info-label">诊断</div>
+                    <div class="info-value"><span id="clin-diag" class="diagnosis-badge diag-normal">Normal</span></div>
+                </div>
+                <div class="info-grid">
+                    <div class="info-label">特征</div>
+                    <div class="info-value" id="clin-feat">--</div>
+                </div>
+                <div class="info-grid">
+                    <div class="info-label">专业解析</div>
+                    <div class="info-value" id="clin-analysis" style="color:#a5b4fc;">--</div>
+                </div>
+                <div class="info-grid">
+                    <div class="info-label">治疗</div>
+                    <div class="info-value" id="clin-rx">--</div>
+                </div>
+            </div>
+
+            <div id="vec" class="content-section">
+                <div class="info-grid">
+                    <div class="info-label">3D 投影</div>
+                    <div class="info-value">
+                        观察 QRS 环（青色）的空间走向。
+                        <br>正常心脏向量指向左下后方。如果出现右室肥大或后壁心梗，环的走向会发生明显偏移。
+                    </div>
+                </div>
+            </div>
+
+            <div id="cell" class="content-section">
+                <div class="info-grid">
+                    <div class="info-label">通道状态</div>
+                    <div class="info-value" id="cell-mech-desc">--</div>
+                </div>
+                <div class="expert-note" id="cell-mech-detail">
+                    --
+                </div>
+            </div>
+
+            <div id="ai" class="content-section">
+                 <div class="info-grid">
+                    <div class="info-label">AI 特征</div>
+                    <div class="info-value" id="ai-feat">--</div>
+                </div>
+                <div class="expert-note" style="border-left-color: #ef4444; background: rgba(239, 68, 68, 0.1); color: #fca5a5;">
+                    <b>💡 科研提示：</b> 高精度的数字孪生模型（Digital Twin）正在取代传统的动物实验进行药物心脏毒性（Cardiotoxicity）的早期筛选，符合 FDA CiPA 指导原则。
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 配置 ---
+        const CONFIG = {
+            speed: 1.5, // 初始速度 (25mm/s)
+            timeStep: 0.3, 
+            scale: 0.8
+        };
+
+        let displayMode = 'sweep';
+
+        const ecgCanvas = document.getElementById('ecgCanvas');
+        const apCanvas = document.getElementById('apCanvas');
+        const ctxEcg = ecgCanvas.getContext('2d');
+        const ctxAp = apCanvas.getContext('2d');
+        const pathologyTag = document.getElementById('pathologyTag');
+        const heartBeatDot = document.getElementById('heartBeatDot');
+
+        let time = 0;
+        let points = []; 
+        let particles = [];
+        let isPaused = false; 
+        let currentPathology = 'normal';
+        let normalAPCache = [];
+        
+        // Sweeping Buffer
+        let ecgBuffer = []; 
+        let ecgCursor = 0;
+
+        // Scrolling Buffer
+        let ecgScrollPoints = []; 
+
+        // 3D Vars
+        let scene, camera, renderer, currentVectorArrow;
+        let isAutoRotate = true;
+        let rotationGroup; 
+        let starField;
+
+        // --- 病理数据库 ---
+        const PATHOLOGIES = {
+            'normal': { 
+                name: 'Normal Sinus Rhythm', apDuration: 1.0, stOffset: 0, tAmp: 1.0, kFactor: 1.0, naFactor: 1.0, itoFactor: 1.0, rateScale: 1.0, pWave: 'normal', type: 'norm',
+                analysis: '窦房结主导节律，激动沿希-浦系统有序传导。PR间期(120-200ms)反映房室结延搁，QRS(<100ms)反映左右束支同步除极。',
+                rx: '无需治疗。',
+                mechDetail: '<b>机制：</b> 0期 Na+ 通道爆发性开放引起快速除极；2期 L型 Ca2+ 通道开放维持平台期（兴奋-收缩耦联）；3期 IKr/IKs 介导 K+ 外流完成复极。'
+            },
+            'lqt2': { 
+                name: 'Long QT Syndrome (LQT2)', apDuration: 1.5, stOffset: 0, tAmp: 0.6, kFactor: 0.25, naFactor: 1.0, itoFactor: 1.0, rateScale: 1.0, pWave: 'normal', type: 'risk',
+                analysis: '复极显著延迟导致有效不应期(ERP)延长，易感期(Vulnerable Period)增加。R-on-T 现象风险极高。',
+                rx: 'β受体阻滞剂(如纳多洛尔)，补钾/补镁，植入ICD。',
+                mechDetail: '<b>机制：</b> hERG (KCNH2) 基因突变导致 IKr (快速延迟整流钾电流) 功能丧失(Loss-of-function)。3期外向电流减弱，动作电位时程(APD)显著延长，易诱发早后除极(EAD)和尖端扭转性室速(TdP)。'
+            },
+            'stemi': { 
+                name: 'Acute Anterior STEMI', apDuration: 0.85, stOffset: 0.45, tAmp: 1.5, kFactor: 1.3, naFactor: 0.9, itoFactor: 0.4, rateScale: 1.1, pWave: 'normal', type: 'risk',
+                analysis: '透壁性心肌缺血导致损伤电流(Injury Current)。心肌坏死标记物(TnT/I)升高。',
+                rx: 'MONA方案，抗血小板，急诊PCI (血运重建)。',
+                mechDetail: '<b>机制：</b> 缺血导致细胞内 ATP 耗竭，ATP敏感钾通道(K-ATP)异常开放，导致APD缩短。同时，缺血区静息电位抬高，与正常区形成电位差，表现为 ST 段抬高。'
+            },
+            'hyperk': { 
+                name: 'Severe Hyperkalemia', apDuration: 0.65, stOffset: 0, tAmp: 2.5, kFactor: 2.8, naFactor: 0.7, itoFactor: 1.0, rateScale: 1.0, pWave: 'flat', type: 'risk',
+                analysis: '电解质急症。细胞外高钾导致静息电位去极化，但也矛盾地加速了复极过程。',
+                rx: '葡萄糖酸钙(稳定膜电位)，胰岛素+葡萄糖(促进钾内流)，利尿剂。',
+                mechDetail: '<b>机制：</b> 细胞外 K+ 浓度升高增加了 IKr 的电导率(Conductance)，导致3期复极极快(高尖T波)。同时，静息电位绝对值减小，导致部分 Na+ 通道失活，0期除极速度减慢(QRS变宽)。'
+            },
+            'svt': { 
+                name: 'Supraventricular Tachycardia', apDuration: 0.7, stOffset: -0.15, tAmp: 0.8, kFactor: 1.0, naFactor: 1.0, itoFactor: 1.0, rateScale: 2.8, pWave: 'merged', type: 'warn',
+                analysis: '窄QRS波心动过速，多为折返机制(Reentry)。常见类型：房室结折返(AVNRT)或房室折返(AVRT)。',
+                rx: '迷走神经刺激，腺苷(首选)，维拉帕米，射频消融。',
+                mechDetail: '<b>机制：</b> 心脏传导系统中存在快、慢两条径路，形成折返环。激动在环内循环往复，频率极快但QRS波形态通常正常。'
+            },
+            'vt': { 
+                name: 'Ventricular Tachycardia', apDuration: 1.2, stOffset: 0, tAmp: 0.5, kFactor: 0.8, naFactor: 0.6, itoFactor: 0.8, rateScale: 2.4, pWave: 'none', type: 'warn',
+                analysis: '宽QRS波心动过速。房室分离(AV Dissociation)和融合波是特征性鉴别点。可能演变为室颤。',
+                rx: '血流动力学不稳定：电复律。稳定：胺碘酮，利多卡因。',
+                mechDetail: '<b>机制：</b> 异位起搏点自律性增高，或心梗瘢痕周围形成折返环。由于激动不沿希-浦系统传导，心室除极缓慢且不同步，导致QRS宽大畸形。'
+            },
+            'afib': { 
+                name: 'Atrial Fibrillation', apDuration: 1.0, stOffset: 0, tAmp: 1.0, kFactor: 1.0, naFactor: 1.0, itoFactor: 1.0, rateScale: 1.4, pWave: 'fib', type: 'warn',
+                analysis: 'RR间期绝对不齐。心房失去有效收缩，易形成血栓导致中风。',
+                rx: '抗凝(预防中风)，控制室率(β阻滞剂)，转复窦律。',
+                mechDetail: '<b>机制：</b> 肺静脉袖套区的触发活动加上心房基质重构，导致多子波折返(Multiple Wavelet Reentry)。'
+            },
+            'vfib': { 
+                name: 'Ventricular Fibrillation', apDuration: 0.5, stOffset: 0, tAmp: 0, kFactor: 0, naFactor: 0, itoFactor: 0, rateScale: 0, pWave: 'chaos', type: 'alert',
+                analysis: '心脏骤停(Cardiac Arrest)。心室肌呈蠕动状，无排血功能。',
+                rx: '立即非同步直流电除颤(Defibrillation) + CPR。',
+                mechDetail: '<b>机制：</b> 螺旋波破碎(Spiral Wave Breakup)导致心脏电活动完全无序。'
+            }
+        };
+
+        // --- 1. 高精度波形生成 ---
+
+        function getAPVoltage(cycleTime, type) {
+            const params = PATHOLOGIES[type];
+            if (params.pWave === 'chaos') {
+                return -60 + Math.sin(cycleTime/20)*10 + Math.random()*5; 
+            }
+
+            let cycleLen = 1000 / params.rateScale;
+            let t = cycleTime % cycleLen; 
+            
+            let phase0Start = 160 / params.rateScale;
+            if (phase0Start < 50) phase0Start = 50;
+
+            if (t < phase0Start) return -90; 
+            
+            // Phase 0: Sharp Upstroke
+            if (t >= phase0Start && t < phase0Start + 2) return -90 + (t - phase0Start) * 60; 
+            
+            let apTime = t - (phase0Start + 2);
+            let normalizedTime = apTime / params.apDuration;
+
+            // Phase 1 Notch
+            if (normalizedTime < 10) { 
+                let depth = 20 * params.itoFactor; 
+                return 30 - (normalizedTime / 10) * depth;
+            }
+            
+            // Phase 2 Plateau
+            let plateauStartV = 30 - 20 * params.itoFactor;
+            if (normalizedTime < 180) {
+                return plateauStartV - ((normalizedTime - 10) / 170) * 10; 
+            }
+            
+            // Phase 3 Repolarization
+            if (normalizedTime < 300) { 
+                let p = (normalizedTime - 180) / 120;
+                let ease = p * p * (3 - 2 * p);
+                let currentPlateauV = plateauStartV - 10;
+                let v = currentPlateauV - (currentPlateauV + 90) * ease;
+                if (v < -90) v = -90;
+                return v;
+            }
+            return -90; 
+        }
+
+        function getHeartSignal(t, type) {
+            const params = PATHOLOGIES[type];
+            let globalCycle = t % 1000; // For AP dot continuity
+            let cycleLen = 1000 / params.rateScale;
+            let cycle = t % cycleLen;
+            let signal = 0;
+            let vx = 0, vy = 0, vz = 0; 
+            let phase = 'TP';
+            let label = '';
+            
+            if (params.pWave === 'chaos') {
+                signal = Math.sin(t/40) * 0.4 + Math.sin(t/25) * 0.2 + (Math.random()-0.5)*0.15;
+                phase = 'VFib';
+                vx = Math.sin(t/100); vy = Math.cos(t/120); vz = Math.sin(t/80);
+                heartBeatDot.classList.remove('beat'); 
+                return { y: signal, vx, vy, vz, phase, label, ap: getAPVoltage(t, type), ion: getIonState(t, type), cycle, globalCycle };
+            }
+
+            // P Wave
+            let pStart = 60 / params.rateScale; 
+            if (pStart < 10) pStart = 10;
+            
+            if (params.pWave === 'fib') {
+                signal += Math.sin(t/12) * 0.04 + (Math.random()-0.5)*0.01; 
+                if (cycle < 160) phase = 'f-waves';
+            } else if (params.pWave !== 'none' && params.pWave !== 'merged') {
+                let pCenter = pStart + 40;
+                if (cycle >= pStart && cycle < pStart + 80) {
+                    let localT = cycle - pCenter;
+                    let pHeight = params.pWave === 'flat' ? 0.03 : 0.12;
+                    signal = pHeight * Math.exp(-(localT*localT)/(300/params.rateScale)); 
+                    phase = 'P'; label = 'P';
+                    vx = 0.1; vy = 0.15; vz = 0.1;
+                }
+            }
+
+            // QRS Logic
+            let qrsStart = 160 / params.rateScale; 
+            if (qrsStart < 50) qrsStart = 50;
+            let qrsDur = params.name.includes('Ventricular Tachycardia') ? 140 : 80;
+
+            if (cycle >= qrsStart && cycle < qrsStart + qrsDur) {
+                let localT = cycle - qrsStart;
+                let normT = localT / qrsDur;
+                phase = 'QRS';
+                let amp = params.naFactor;
+                
+                if (normT > 0.4 && normT < 0.6) heartBeatDot.classList.add('beat');
+                else heartBeatDot.classList.remove('beat');
+
+                if (params.name.includes('Ventricular Tachycardia')) {
+                    signal = Math.sin(normT * Math.PI * 2) * 1.2 * amp; 
+                    vx = Math.sin(normT*Math.PI)*1.5; vy = Math.cos(normT*Math.PI)*1.5;
+                    label = 'V';
+                } else {
+                    if (normT < 0.1) {
+                        signal = -0.15 * (normT / 0.1) * amp;
+                        label = 'q'; vx=-0.1; vy=-0.05;
+                    } else if (normT < 0.45) {
+                        let p = (normT - 0.1) / 0.35;
+                        signal = -0.15 + (1.75 * p) * amp; 
+                        label = 'R'; vx=0.8; vy=1.2;
+                    } else if (normT < 0.6) {
+                        let p = (normT - 0.45) / 0.15;
+                        signal = 1.6 * amp - (2.0 * p) * amp; 
+                        label = 'R'; vx=0.4; vy=0.6;
+                    } else {
+                        let p = (normT - 0.6) / 0.4;
+                        signal = -0.4 * amp + (0.4 * p) * amp;
+                        label = 's'; vx=-0.1; vy=-0.2;
+                    }
+                }
+            } else {
+                heartBeatDot.classList.remove('beat');
+            }
+            
+            // ST & T
+            let stStart = qrsStart + qrsDur;
+            let stDur = 80 * params.apDuration / params.rateScale;
+            if (cycle >= stStart && cycle < stStart + stDur) {
+                signal = params.stOffset; phase = 'ST';
+                if(params.stOffset > 0.1) { vx = 0.2; vy = -0.2; } 
+            }
+
+            let tStart = stStart + stDur;
+            let tDur = 160 * params.apDuration / params.rateScale;
+            
+            if (cycle >= tStart && cycle < tStart + tDur) {
+                let localT = cycle - tStart;
+                let t_norm = localT / tDur;
+                let shape = Math.sin(t_norm * Math.PI);
+                if (t_norm > 0.5) shape = Math.sin(t_norm * Math.PI) * (1 - (t_norm-0.5)*0.5); 
+                signal = params.stOffset + (0.35 * params.tAmp) * shape; 
+                phase = 'T'; label = 'T';
+                vx = 0.3 * shape; vy = 0.4 * shape;
+            }
+            
+            signal += (Math.random() - 0.5) * 0.008; 
+            return { y: signal, vx, vy, vz, phase, label, ap: getAPVoltage(t, type), ion: getIonState(t, type), cycle, globalCycle };
+        }
+
+        // --- Ion State Logic ---
+        function getIonState(cycleTime, type) {
+            const params = PATHOLOGIES[type];
+            let state = { na: 0, ca: 0, ito: 0, k: 0.05 }; 
+            if (params.pWave === 'chaos') return state;
+
+            let cycleLen = 1000 / params.rateScale;
+            let t = cycleTime % cycleLen;
+            let start = 160 / params.rateScale;
+            if (start < 50) start = 50;
+
+            if (t >= start && t < start + 8) { state.na = 1.0 * params.naFactor; } 
+            if (t >= start + 5 && t < start + 30) { 
+                let p = (t - (start+5))/25; 
+                state.ito = Math.exp(-p*3) * params.itoFactor; 
+            }
+            
+            let dur = params.apDuration;
+            if (t >= start + 15 && t < start + 15 + 180 * dur) state.ca = 0.8; 
+            
+            if (t >= start + 20 && t < start + 20 + 300 * dur) {
+                let p = (t - (start+20)) / (300 * dur);
+                if (p < 0.6) state.k = (0.2 + p) * params.kFactor; 
+                else state.k = 1.0 * params.kFactor; 
+            }
+            return state;
+        }
+
+        // --- 2. Drawing ---
+
+        function resizeCanvas(canvas) {
+            const dpr = window.devicePixelRatio || 1;
+            const parent = canvas.parentElement;
+            const rect = parent.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            canvas.logicalWidth = rect.width;
+            canvas.logicalHeight = rect.height;
+            
+            if (canvas.id === 'ecgCanvas' && displayMode === 'sweep') {
+                initECGBuffer(rect.width);
+            }
+        }
+
+        function initECGBuffer(width) {
+            let len = Math.ceil(width / CONFIG.speed) + 2;
+            if (ecgBuffer.length !== len) {
+                ecgBuffer = new Array(len).fill(null);
+                ecgCursor = 0;
+            }
+        }
+
+        function updateBPM(val) {
+            CONFIG.timeStep = parseFloat(val);
+            let bpm = Math.round(val * 60);
+            let label = bpm + " BPM";
+            if(val < 0.5) label = "Slow-Mo";
+            document.getElementById('bpmValue').innerText = label;
+        }
+
+        function changeECGSpeed(val) {
+            CONFIG.speed = parseFloat(val);
+            if (displayMode === 'sweep' && ecgCanvas.logicalWidth) {
+                initECGBuffer(ecgCanvas.logicalWidth);
+                ecgBuffer.fill(null);
+                ecgCursor = 0;
+            }
+        }
+
+        function toggleDisplayMode() {
+            displayMode = displayMode === 'sweep' ? 'scroll' : 'sweep';
+            const btn = document.getElementById('displayModeBtn');
+            btn.innerText = 'Mode: ' + (displayMode === 'sweep' ? 'Sweep' : 'Scroll');
+            btn.classList.toggle('active', displayMode === 'scroll');
+
+            // Reset
+            if (displayMode === 'sweep' && ecgCanvas.logicalWidth) {
+                initECGBuffer(ecgCanvas.logicalWidth);
+                ecgBuffer.fill(null);
+                ecgCursor = 0;
+            } else {
+                ecgScrollPoints = [];
+            }
+        }
+
+        function draw2D(data) {
+            const w = ecgCanvas.logicalWidth;
+            const h = ecgCanvas.logicalHeight;
+            const centerY = h * 0.6;
+            const pixelPerMv = 60;
+            
+            ctxEcg.clearRect(0, 0, w, h);
+            ctxEcg.strokeStyle = '#64748b'; ctxEcg.lineWidth = 1;
+            ctxEcg.strokeRect(10, centerY - pixelPerMv, 16, pixelPerMv);
+            ctxEcg.font = '9px monospace'; ctxEcg.fillStyle = '#64748b'; ctxEcg.fillText("1mV", 30, centerY - pixelPerMv/2);
+
+            let mainColor = '#00ff00';
+            if(currentPathology === 'vfib') mainColor = '#facc15';
+
+            ctxEcg.beginPath();
+            ctxEcg.strokeStyle = mainColor;
+            ctxEcg.lineWidth = 2.0; ctxEcg.lineJoin = 'miter'; ctxEcg.miterLimit = 5;
+
+            if (displayMode === 'sweep') {
+                if (!isPaused && ecgBuffer.length > 0) {
+                    ecgBuffer[ecgCursor] = {y: data.y, label: data.label};
+                    ecgCursor = (ecgCursor + 1) % ecgBuffer.length;
+                }
+
+                let gap = 25; 
+                for (let i = 0; i < ecgBuffer.length; i++) {
+                    if (!ecgBuffer[i]) continue;
+                    let dist = i - ecgCursor;
+                    if (dist < 0) dist += ecgBuffer.length;
+                    if (dist < gap) continue; 
+                    
+                    let x = i * CONFIG.speed;
+                    let y = centerY - (ecgBuffer[i].y * pixelPerMv * CONFIG.scale);
+                    
+                    if (dist === gap) ctxEcg.moveTo(x, y);
+                    else ctxEcg.lineTo(x, y);
+                }
+                ctxEcg.stroke();
+
+                if (ecgBuffer.length > 0) {
+                    let activeIdx = (ecgCursor - 1 + ecgBuffer.length) % ecgBuffer.length;
+                    if(ecgBuffer[activeIdx]) {
+                        let beamX = activeIdx * CONFIG.speed;
+                        let grad = ctxEcg.createLinearGradient(beamX - 40, 0, beamX, 0);
+                        grad.addColorStop(0, 'rgba(0, 255, 0, 0)');
+                        grad.addColorStop(1, 'rgba(0, 255, 0, 0.15)'); 
+                        ctxEcg.fillStyle = grad; ctxEcg.fillRect(beamX - 40, 0, 40, h);
+                        ctxEcg.beginPath(); ctxEcg.moveTo(beamX, 0); ctxEcg.lineTo(beamX, h);
+                        ctxEcg.strokeStyle = 'rgba(0, 255, 0, 0.4)'; ctxEcg.lineWidth = 1; ctxEcg.stroke();
+
+                        let tipY = centerY - (ecgBuffer[activeIdx].y * pixelPerMv * CONFIG.scale);
+                        ctxEcg.fillStyle = '#fff'; ctxEcg.beginPath(); ctxEcg.arc(beamX, tipY, 3, 0, Math.PI*2); ctxEcg.fill();
+                        
+                        if (ecgBuffer[activeIdx].label && currentPathology !== 'vfib') {
+                            ctxEcg.fillStyle = mainColor; ctxEcg.font = 'bold 11px sans-serif'; 
+                            ctxEcg.fillText(ecgBuffer[activeIdx].label, beamX + 8, tipY - 8);
+                        }
+                    }
+                }
+            } else {
+                if (!isPaused) {
+                    ecgScrollPoints.push({y: data.y, label: data.label});
+                    let maxPts = Math.ceil(w / CONFIG.speed) + 20;
+                    if (ecgScrollPoints.length > maxPts) ecgScrollPoints.shift();
+                }
+
+                let startX = w - 20; 
+                for (let i = ecgScrollPoints.length - 1; i >= 0; i--) {
+                    let pt = ecgScrollPoints[i];
+                    let x = startX - (ecgScrollPoints.length - 1 - i) * CONFIG.speed;
+                    let y = centerY - (pt.y * pixelPerMv * CONFIG.scale);
+                    if (x < 0) break; 
+                    if (i === ecgScrollPoints.length - 1) ctxEcg.moveTo(x, y);
+                    else ctxEcg.lineTo(x, y);
+                }
+                ctxEcg.stroke();
+                
+                if (ecgScrollPoints.length > 0) {
+                    let lastPt = ecgScrollPoints[ecgScrollPoints.length - 1];
+                    let tipY = centerY - (lastPt.y * pixelPerMv * CONFIG.scale);
+                    ctxEcg.fillStyle = '#fff'; ctxEcg.beginPath(); ctxEcg.arc(startX, tipY, 3, 0, Math.PI*2); ctxEcg.fill();
+                    if (lastPt.label && currentPathology !== 'vfib') {
+                        ctxEcg.fillStyle = mainColor; ctxEcg.font = 'bold 11px sans-serif'; 
+                        ctxEcg.fillText(lastPt.label, startX + 8, tipY - 8);
+                    }
+                }
+            }
+
+            drawAPPanel(data);
+        }
+
+        function drawAPPanel(data) {
+            const w = apCanvas.logicalWidth;
+            const h = apCanvas.logicalHeight;
+            ctxAp.clearRect(0, 0, w, h);
+
+            if (currentPathology === 'vfib') {
+                ctxAp.fillStyle = '#f43f5e'; ctxAp.font = '14px monospace'; ctxAp.textAlign = 'center';
+                ctxAp.fillText("VFIB: CHAOTIC MEMBRANE POTENTIAL", w/2, h/2);
+                return;
+            }
+
+            let graphTop = 20; 
+            let graphH = (h * 0.65) - graphTop; 
+            let memY = h * 0.75; 
+            let memH = h * 0.22; 
+
+            drawTechBackground(ctxAp, w, h, graphTop, graphH);
+
+            if (currentPathology !== 'normal') {
+                ctxAp.lineWidth = 2; 
+                ctxAp.strokeStyle = 'rgba(255,255,255,0.15)';
+                ctxAp.beginPath();
+                for(let i=0; i<1000; i+=5) {
+                    let v = getAPVoltage(i, 'normal'); // Use normal getter
+                    let y = (graphTop + graphH) - ((v + 100) / 140) * graphH;
+                    let x = (i / 1000) * (w * 0.85) + 20; 
+                    if(i===0) ctxAp.moveTo(x, y); else ctxAp.lineTo(x, y);
+                }
+                ctxAp.stroke();
+            }
+
+            let activeColor = currentPathology === 'normal' ? '#ffffff' : '#f43f5e'; 
+            ctxAp.beginPath(); ctxAp.strokeStyle = activeColor; ctxAp.lineWidth = 3;
+            ctxAp.shadowBlur = 15; ctxAp.shadowColor = activeColor;
+            
+            for(let i=0; i<=1000; i+=5) {
+                let v = getAPVoltage(i, currentPathology);
+                let y = (graphTop + graphH) - ((v + 100) / 140) * graphH;
+                let x = (i / 1000) * (w * 0.85) + 20;
+                if(i===0) ctxAp.moveTo(x, y); else ctxAp.lineTo(x, y);
+            }
+            ctxAp.stroke();
+            ctxAp.shadowBlur = 0; 
+
+            let curX = (data.globalCycle / 1000) * (w * 0.85) + 20;
+            let curV = getAPVoltage(data.globalCycle, currentPathology);
+            let curY = (graphTop + graphH) - ((curV + 100) / 140) * graphH;
+            
+            ctxAp.shadowBlur = 15; ctxAp.shadowColor = '#3b82f6';
+            ctxAp.fillStyle = '#3b82f6'; 
+            ctxAp.beginPath(); ctxAp.arc(curX, curY, 5, 0, Math.PI*2); ctxAp.fill();
+            ctxAp.shadowBlur = 0;
+
+            ctxAp.fillStyle = '#3b82f6'; ctxAp.font = 'bold 12px monospace'; 
+            let labelY = curY - 15; if(labelY < graphTop + 10) labelY = curY + 25;
+            ctxAp.fillText(Math.round(curV)+'mV', curX + 10, labelY);
+
+            ctxAp.fillStyle = '#64748b'; ctxAp.font = '10px sans-serif'; ctxAp.textAlign = 'left';
+            ctxAp.fillText("Extracellular Space", 20, memY - 8);
+            ctxAp.fillText("Cytosol", 20, memY + memH + 12);
+
+            let channelW = w / 5;
+            let startX = w * 0.15;
+            let channels = [
+                {x: startX, label: "Na+", activity: data.ion.na, color: '#ef4444', direction: 'in'},
+                {x: startX + channelW, label: "Ito", activity: data.ion.ito, color: '#22d3ee', direction: 'out'},
+                {x: startX + channelW*2, label: "Ca2+", activity: data.ion.ca, color: '#f59e0b', direction: 'in'},
+                {x: startX + channelW*3, label: "IKr", activity: data.ion.k, color: '#8b5cf6', direction: 'out'}
+            ];
+
+            drawSilkyMembrane(ctxAp, 0, memY, w, memH, channels);
+            channels.forEach(ch => drawChannelBackground(ctxAp, ch.x, memY, memH));
+            updateAndDrawSilkyParticles(ctxAp, channels, memY, memH);
+            channels.forEach(ch => drawChannelForeground(ctxAp, ch.x, memY, memH, ch.label, ch.activity, ch.color, ch.direction));
+        }
+
+        // --- 3. Visuals ---
+        
+        function drawTechBackground(ctx, w, h, top, height) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(59, 130, 246, 0.08)';
+            ctx.lineWidth = 1;
+            let off = (Date.now()/50)%40;
+            for(let x=off; x<w; x+=40) { ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,top+height); ctx.stroke(); }
+            for(let y=top; y<top+height; y+=40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
+            ctx.restore();
+        }
+
+        function drawSilkyMembrane(ctx, x, y, w, h, channels) {
+            ctx.fillStyle = '#475569';
+            const isChannel = (px) => channels.some(ch => Math.abs(px - ch.x) < 28);
+            for (let px = x; px < x + w; px += 6) {
+                if (!isChannel(px)) {
+                    ctx.beginPath(); ctx.arc(px, y, 2.5, 0, Math.PI*2); ctx.fill();
+                    ctx.strokeStyle = '#334155'; ctx.beginPath(); ctx.moveTo(px, y+2.5); ctx.lineTo(px, y+8); ctx.stroke();
+                }
+            }
+            let by = y + h;
+            for (let px = x; px < x + w; px += 6) {
+                if (!isChannel(px)) {
+                    ctx.beginPath(); ctx.arc(px, by, 2.5, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.moveTo(px, by-2.5); ctx.lineTo(px, by-8); ctx.stroke();
+                }
+            }
+        }
+
+        function drawChannelBackground(ctx, x, topY, h) {
+            let w = 32; let botY = topY + h;
+            ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#334155';
+            ctx.beginPath();
+            ctx.moveTo(x-w/2, topY-4); ctx.quadraticCurveTo(x-5, topY+h/2, x-w/2, botY+4);
+            ctx.lineTo(x+w/2, botY+4); ctx.quadraticCurveTo(x+5, topY+h/2, x+w/2, topY-4);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+        }
+
+        function drawChannelForeground(ctx, x, topY, h, label, activity, color, direction) {
+            let botY = topY + h;
+            
+            if (activity > 0.1) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.shadowBlur = 10; ctx.shadowColor = color;
+                ctx.fillStyle = color;
+                ctx.globalAlpha = activity * 0.1;
+                let w = 32;
+                ctx.beginPath();
+                ctx.moveTo(x-w/2, topY-4); ctx.quadraticCurveTo(x-5, topY+h/2, x-w/2, botY+4);
+                ctx.lineTo(x+w/2, botY+4); ctx.quadraticCurveTo(x+5, topY+h/2, x+w/2, topY-4);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            let gateY = topY + h/2; let open = activity * 14;
+            ctx.fillStyle = activity > 0.05 ? color : '#64748b';
+            ctx.fillRect(x - 14, gateY - 2, 14 - open, 4); 
+            ctx.fillRect(x + open, gateY - 2, 14 - open, 4); 
+
+            ctx.fillStyle = color; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(label, x, topY - 12);
+
+            if (activity > 0.1) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                let pulse = 0.4 + (Math.sin(Date.now()/150)+1)/4; 
+                let grad = ctx.createLinearGradient(0, topY - 10, 0, botY + 10);
+                if(direction === 'in') { grad.addColorStop(0, color); grad.addColorStop(1, 'transparent'); } 
+                else { grad.addColorStop(1, color); grad.addColorStop(0, 'transparent'); }
+                ctx.fillStyle = grad; ctx.globalAlpha = pulse;
+                ctx.beginPath();
+                if (direction === 'in') {
+                    ctx.moveTo(x, botY+15); ctx.lineTo(x-5, botY+5); ctx.lineTo(x+5, botY+5);
+                    ctx.rect(x-1, topY-5, 2, h+10);
+                } else {
+                    ctx.moveTo(x, topY-15); ctx.lineTo(x-5, topY-5); ctx.lineTo(x+5, topY-5);
+                    ctx.rect(x-1, topY-5, 2, h+10);
+                }
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function updateAndDrawSilkyParticles(ctx, channels, cellY, cellH) {
+            ctx.globalCompositeOperation = 'lighter';
+            channels.forEach(ch => {
+                if (ch.activity > 0.05 && Math.random() < ch.activity * 0.5) {
+                    let startY = ch.direction === 'in' ? cellY - 15 : cellY + cellH + 15;
+                    let vy = ch.direction === 'in' ? 2.5 : -2.5; 
+                    particles.push({
+                        x: ch.x + (Math.random()-0.5)*10, y: startY, 
+                        vx: (Math.random()-0.5)*0.3, vy: vy, color: ch.color, 
+                        life: 1.0, decay: 0.03 + Math.random()*0.02
+                    });
+                }
+            });
+            
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                if (!isPaused) { p.x += p.vx; p.y += p.vy; p.life -= p.decay; }
+                
+                ctx.globalAlpha = p.life * 0.8; 
+                ctx.strokeStyle = p.color; ctx.lineWidth = 2; ctx.lineCap = 'round';
+                ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx*3, p.y - p.vy*3); ctx.stroke();
+                
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+            ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1.0;
+        }
+
+        // --- Three.js ---
+        function initThreeJS() {
+            const container = document.getElementById('threeContainer');
+            const w = container.clientWidth; const h = container.clientHeight;
+            scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
+            camera = new THREE.PerspectiveCamera(40, w/h, 0.1, 100); camera.position.set(5, 4, 10); camera.lookAt(0,0,0);
+            renderer = new THREE.WebGLRenderer({antialias:true}); 
+            renderer.setPixelRatio(window.devicePixelRatio); renderer.setSize(w, h); container.appendChild(renderer.domElement);
+            rotationGroup = new THREE.Group(); scene.add(rotationGroup);
+            
+            const grid = new THREE.GridHelper(10, 10, 0x333333, 0x111111); grid.rotation.x = Math.PI/2; grid.position.z = -1.5; rotationGroup.add(grid);
+            const axes = new THREE.AxesHelper(2); rotationGroup.add(axes);
+            
+            currentVectorArrow = new THREE.ArrowHelper(new THREE.Vector3(1,0,0), new THREE.Vector3(0,0,0), 1, 0xffffff, 0.3, 0.15);
+            rotationGroup.add(currentVectorArrow);
+            
+            const createTrail = (c) => {
+                const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(1200), 3)); g.setDrawRange(0,0);
+                const m = new THREE.LineBasicMaterial({color:c, opacity:0.8, transparent:true});
+                const l = new THREE.Line(g, m); l.userData = {points:[]}; return l;
+            };
+            window.qrsLine = createTrail(0x00e5ff); rotationGroup.add(window.qrsLine);
+            window.tLine = createTrail(0xa78bfa); rotationGroup.add(window.tLine);
+
+            const starGeo = new THREE.BufferGeometry();
+            const starCount = 200; const starPos = new Float32Array(starCount * 3);
+            for(let i=0; i<starCount*3; i++) starPos[i] = (Math.random()-0.5) * 20;
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            const starMat = new THREE.PointsMaterial({color:0xffffff, size:0.05, transparent:true, opacity:0.6});
+            starField = new THREE.Points(starGeo, starMat); scene.add(starField);
+
+            let isDrag=false, lastX=0, lastY=0;
+            renderer.domElement.addEventListener('mousedown', e=>{isDrag=true; isAutoRotate=false; lastX=e.clientX; lastY=e.clientY;});
+            window.addEventListener('mouseup', ()=>isDrag=false);
+            window.addEventListener('mousemove', e=>{ if(isDrag) { rotationGroup.rotation.y += (e.clientX-lastX)*0.01; rotationGroup.rotation.x += (e.clientY-lastY)*0.01; lastX=e.clientX; lastY=e.clientY; } });
+            
+            const resizeObserver = new ResizeObserver(() => {
+                const nw = container.clientWidth; const nh = container.clientHeight;
+                renderer.setSize(nw, nh); camera.aspect = nw/nh; camera.updateProjectionMatrix();
+                [ecgCanvas, apCanvas].forEach(c => resizeCanvas(c));
+            });
+            resizeObserver.observe(container);
+        }
+
+        function updateThreeScene(data) {
+            if(isAutoRotate && !isPaused) rotationGroup.rotation.y += 0.005;
+            if(starField) starField.rotation.y += 0.0005;
+            const v = new THREE.Vector3(data.vx, -data.vy, data.vz);
+            if(v.length()>0.05) { currentVectorArrow.setDirection(v.normalize()); currentVectorArrow.setLength(v.length()*2.5); currentVectorArrow.visible=true; }
+            else currentVectorArrow.visible=false;
+            
+            const p = new THREE.Vector3(data.vx*2.5, -data.vy*2.5, data.vz*2.5);
+            const update = (line, pt) => {
+                let pts = line.userData.points; pts.push(pt); if(pts.length>400) pts.shift();
+                const arr = line.geometry.attributes.position.array;
+                for(let i=0; i<pts.length; i++) { arr[i*3]=pts[i].x; arr[i*3+1]=pts[i].y; arr[i*3+2]=pts[i].z; }
+                line.geometry.setDrawRange(0, pts.length); line.geometry.attributes.position.needsUpdate=true;
+            };
+            if(data.phase==='QRS'||data.phase==='VFib') update(window.qrsLine, p);
+            else if(data.phase==='T') update(window.tLine, p);
+            renderer.render(scene, camera);
+        }
+
+        // --- Logic ---
+        function initCache() {
+            normalAPCache = [];
+            for(let i=0; i<1000; i+=2) { let d=getHeartSignal(i, 'normal'); normalAPCache.push(d.ap); }
+        }
+        function updateKnowledgeBase(pathology) {
+            const p = PATHOLOGIES[pathology];
+            const diag = document.getElementById('clin-diag');
+            const feat = document.getElementById('clin-feat');
+            const analysis = document.getElementById('clin-analysis');
+            const rx = document.getElementById('clin-rx');
+            const mech = document.getElementById('cell-mech-desc');
+            const mechDetail = document.getElementById('cell-mech-detail');
+            const ai = document.getElementById('ai-feat');
+            const pTag = document.getElementById('pathologyTag');
+
+            diag.innerText = p.name;
+            diag.className = "diagnosis-badge " + (p.type==='norm'?'diag-normal':(p.type==='risk'?'diag-alert':'diag-warn'));
+            pTag.style.display = pathology === 'normal' ? 'none' : 'block';
+            pTag.innerText = "⚠️ " + p.name;
+
+            let mechSummary = "离子通道有序开闭维持AP形态。";
+            if (pathology === 'lqt2') mechSummary = "IKr 阻滞，复极延迟。";
+            if (pathology === 'stemi') mechSummary = "缺血导致ATP耗竭，K-ATP开放。";
+            if (pathology === 'hyperk') mechSummary = "细胞外高钾，IKr 增强。";
+            mech.innerText = mechSummary;
+
+            if (p.analysis) analysis.innerText = p.analysis; else analysis.innerText = "--";
+            if (p.rx) rx.innerText = p.rx; else rx.innerText = "--";
+            if (p.mechDetail) mechDetail.innerHTML = p.mechDetail; else mechDetail.innerHTML = "尚未提供详细机制解析。";
+
+            if (pathology==='normal') { feat.innerText="P-QRS-T 正常有序"; ai.innerText="Baseline Model Training."; }
+            else if(pathology==='stemi') { feat.innerText="ST 弓背向上抬高"; ai.innerText="ST Segment Deviation."; }
+            else if(pathology==='lqt2') { feat.innerText="QT 间期延长"; ai.innerText="T-wave Morphology."; }
+            else if(pathology==='vfib') { feat.innerText="波形完全混乱"; ai.innerText="Chaos Detection."; }
+            else if(pathology==='hyperk') { feat.innerText="T 波高尖"; ai.innerText="T-wave Slope."; }
+            else if(pathology==='svt') { feat.innerText="窄QRS波心动过速"; ai.innerText="R-R Interval Analysis."; }
+            else if(pathology==='vt') { feat.innerText="宽QRS波心动过速"; ai.innerText="Morphology Classification."; }
+            else if(pathology==='afib') { feat.innerText="RR 绝对不齐，f波"; ai.innerText="R-R Irregularity."; }
+        }
+        function changePathology() { 
+            currentPathology = document.getElementById('diseaseSelector').value; 
+            particles=[]; 
+            
+            // Fix: Re-initialize buffer correctly on switch
+            if(ecgCanvas.logicalWidth) {
+                initECGBuffer(ecgCanvas.logicalWidth);
+                ecgBuffer.fill(null);
+                ecgCursor = 0;
+            }
+            
+            updateKnowledgeBase(currentPathology); 
+        }
+        function togglePause() { isPaused=!isPaused; document.getElementById('pauseBtn').classList.toggle('active', !isPaused); }
+        function resetView() { camera.position.set(5,4,10); camera.lookAt(0,0,0); rotationGroup.rotation.set(0,0,0); }
+        function switchTab(id) { document.querySelectorAll('.content-section').forEach(e=>e.classList.remove('active')); document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active')); document.getElementById(id).classList.add('active'); event.target.classList.add('active'); }
+        
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => { alert(`Error: ${err.message}`); });
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+            }
+        }
+
+        function loop() {
+            if(!isPaused) time += (1000/60)*CONFIG.timeStep;
+            let data = getHeartSignal(time, currentPathology);
+            draw2D(data);
+            if(scene) updateThreeScene(data);
+            requestAnimationFrame(loop);
+        }
+
+        // Start
+        initCache(); 
+        initThreeJS(); 
+        updateKnowledgeBase('normal'); 
+        
+        // Initial Resize to set up canvases immediately
+        [ecgCanvas, apCanvas].forEach(c => resizeCanvas(c));
+        
+        loop();
+
+    </script>
+</body>
+</html>
